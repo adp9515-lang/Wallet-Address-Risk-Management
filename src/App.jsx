@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 
 import { SOURCE_FIXTURE, fetchAddressRisk, isProvisional } from './lib/api.js';
@@ -25,6 +25,29 @@ function ProvisionalBanner({ note }) {
       </div>
     </div>
   );
+}
+
+/**
+ * A range input that ignores the mouse wheel.
+ *
+ * Range inputs consume wheel events, so scrolling the page with the cursor over
+ * a slider silently changes the weight -- and therefore the displayed score --
+ * with no deliberate interaction. React registers wheel listeners passively at
+ * the root, so preventDefault() only works from a directly attached
+ * non-passive listener.
+ */
+function WeightSlider(props) {
+  const ref = useRef(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const blockWheel = (event) => event.preventDefault();
+    el.addEventListener('wheel', blockWheel, { passive: false });
+    return () => el.removeEventListener('wheel', blockWheel);
+  }, []);
+
+  return <input ref={ref} type="range" {...props} />;
 }
 
 /** Per-category weight sliders. Dropping one to 0 removes it from the average entirely. */
@@ -54,9 +77,8 @@ function WeightPanel({ weights, onChange, categories }) {
                   {weight.toFixed(1)}
                 </span>
               </div>
-              <input
+              <WeightSlider
                 id={`weight-${category}`}
-                type="range"
                 min={WEIGHT_MIN}
                 max={WEIGHT_MAX}
                 step={0.1}

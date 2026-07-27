@@ -53,11 +53,18 @@ const severityTone = (severity) => {
 // Generic evidence rendering
 // ---------------------------------------------------------------------------
 
-/** Tokens that should render fully capitalised rather than title-cased. */
-const ACRONYMS = new Set([
-  'id', 'ids', 'uid', 'uids', 'url', 'urls', 'api', 'ip', 'btc', 'eth', 'usd', 'eur',
-  'txid', 'txids', 'ofac', 'sdn', 'kyc', 'aml', 'utc', 'fr', 'dprk', 'usa', 'us',
-]);
+/**
+ * Token-level spelling overrides. This is a dictionary of common tokens, not a
+ * per-rule layout -- an unknown token just gets title-cased.
+ */
+const TOKEN_OVERRIDES = new Map(
+  Object.entries({
+    id: 'ID', ids: 'IDs', uid: 'UID', uids: 'UIDs', url: 'URL', urls: 'URLs',
+    api: 'API', ip: 'IP', btc: 'BTC', eth: 'ETH', usd: 'USD', eur: 'EUR',
+    txid: 'TxID', txids: 'TxIDs', ofac: 'OFAC', sdn: 'SDN', kyc: 'KYC',
+    aml: 'AML', utc: 'UTC', dprk: 'DPRK', usa: 'USA', us: 'US', avg: 'Avg',
+  }),
+);
 
 /** `total_received_btc` -> `Total Received BTC`. Purely mechanical, key-name agnostic. */
 export function prettifyKey(key) {
@@ -65,10 +72,10 @@ export function prettifyKey(key) {
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2') // camelCase -> spaced
     .split(/[_\-\s]+/)
     .filter(Boolean)
-    .map((word) =>
-      ACRONYMS.has(word.toLowerCase())
-        ? word.toUpperCase()
-        : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase(),
+    .map(
+      (word) =>
+        TOKEN_OVERRIDES.get(word.toLowerCase()) ??
+        word.charAt(0).toUpperCase() + word.slice(1).toLowerCase(),
     )
     .join(' ');
 }
@@ -84,13 +91,33 @@ function formatNumber(value) {
   return value.toLocaleString(undefined, { maximumFractionDigits: 8 });
 }
 
+const DATE_ONLY_FORMAT = { year: 'numeric', month: 'short', day: 'numeric' };
+const TIMESTAMP_FORMAT = {
+  ...DATE_ONLY_FORMAT,
+  hour: 'numeric',
+  minute: '2-digit',
+  // An investigator reading a timestamp needs to know which zone it is in.
+  timeZoneName: 'short',
+};
+
 function formatDate(value) {
+  // A date-only string like "2022-04-14" is parsed as UTC midnight by spec.
+  // Formatting that in a timezone behind UTC renders the PREVIOUS day, so an
+  // OFAC listing date would silently display a day early. Build the date from
+  // its own components instead so it is never shifted across a zone.
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (dateOnly) {
+    const [, y, m, d] = dateOnly;
+    const local = new Date(Number(y), Number(m) - 1, Number(d));
+    if (Number.isNaN(local.getTime())) return value;
+    return local.toLocaleDateString(undefined, DATE_ONLY_FORMAT);
+  }
+
+  // A full timestamp carries its own offset, so converting to local time is
+  // correct here -- that is the reader's own clock.
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
-  // Date-only strings stay date-only; timestamps get the time too.
-  return value.includes('T')
-    ? parsed.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-    : parsed.toLocaleDateString(undefined, { dateStyle: 'medium' });
+  return parsed.toLocaleString(undefined, TIMESTAMP_FORMAT);
 }
 
 /** A scalar leaf. */
