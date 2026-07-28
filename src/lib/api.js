@@ -17,21 +17,12 @@ export const SOURCE_API = 'api';
 export const SOURCE_FIXTURE = 'fixture';
 
 /**
- * True when the payload is the checked-in placeholder rather than real backend
- * data. The provisional fixture carries a `_provisional` note; a real response
- * will not, so the banner disappears on its own once the contract lands.
- */
-export function isProvisional(payload) {
-  return Boolean(payload && typeof payload._provisional === 'string');
-}
-
-/**
  * Look up risk signals for an address.
  * Always resolves -- transport failures degrade to the fixture rather than throw.
  *
  * @returns {Promise<{data: object, source: string, reason?: string}>}
  */
-export async function fetchAddressRisk(address, { signal } = {}) {
+export async function fetchAddressRisk(address, { maxHops = 2, signal } = {}) {
   if (!API_BASE) {
     return {
       data: sampleFixture,
@@ -41,9 +32,13 @@ export async function fetchAddressRisk(address, { signal } = {}) {
   }
 
   try {
-    const res = await fetch(`${API_BASE.replace(/\/$/, '')}/v1/address/${encodeURIComponent(address)}`, {
+    // contract.md: POST /api/analyze, always HTTP 200. A non-200 means something
+    // outside the contract went wrong, so it falls through to the fixture.
+    const res = await fetch(`${API_BASE.replace(/\/$/, '')}/api/analyze`, {
+      method: 'POST',
       signal,
-      headers: { Accept: 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ address, max_hops: maxHops }),
     });
     if (!res.ok) throw new Error(`Backend returned ${res.status} ${res.statusText}`);
     return { data: await res.json(), source: SOURCE_API };

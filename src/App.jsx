@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 
-import { SOURCE_FIXTURE, fetchAddressRisk, isProvisional } from './lib/api.js';
+import { SOURCE_FIXTURE, fetchAddressRisk } from './lib/api.js';
 import { CATEGORIES, WEIGHT_MAX, WEIGHT_MIN, defaultWeights, scoreAddress } from './lib/scoring.js';
 import ScoreDial from './components/ScoreDial.jsx';
 import SignalList from './components/SignalList.jsx';
@@ -13,19 +13,6 @@ const CATEGORY_LABELS = {
   transaction_profile: 'Transaction profile',
   counterparty: 'Counterparty',
 };
-
-/** Loud, dismissable-by-fixing banner: this data is a placeholder, not the backend's. */
-function ProvisionalBanner({ note }) {
-  return (
-    <div className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
-      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
-      <div className="text-sm">
-        <p className="font-medium text-amber-200">Placeholder data — not the real contract</p>
-        <p className="mt-1 leading-relaxed text-amber-200/70">{note}</p>
-      </div>
-    </div>
-  );
-}
 
 /**
  * A range input that ignores the mouse wheel.
@@ -136,8 +123,6 @@ export default function App() {
           <p className="mt-1 text-xs text-slate-500">{meta.reason}</p>
         )}
       </header>
-
-      {isProvisional(payload) && <ProvisionalBanner note={payload._provisional} />}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] lg:items-start">
         <div className="space-y-4 lg:sticky lg:top-8">

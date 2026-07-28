@@ -359,26 +359,33 @@ test('INVARIANT: holds under randomised input', () => {
 test('GOLDEN: fixture category scores match the reference implementation', () => {
   const result = scoreAddress(fixture.signals);
   const expected = {
-    sanctions: 100,
-    ransomware: 94, // 100 * (1 - 0.15 * 0.40)
-    obfuscation: 73, // 100 * (1 - 0.45 * 0.60)
-    transaction_profile: 30,
-    counterparty: 0,
+    sanctions: 100, // one signal at 100
+    ransomware: 96, // 100 * (1 - 0.05 * 0.80)
+    obfuscation: 67.5, // 100 * (1 - 0.50 * 0.65)
+    transaction_profile: 78.55, // 100 * (1 - 0.55 * 0.60 * 0.65)
+    counterparty: 70, // one signal at 70
   };
   for (const [category, score] of Object.entries(expected)) {
     near(result.categories.find((c) => c.category === category).score, score, category);
   }
 });
 
-test('GOLDEN: fixture final score is 74.25 / Elevated over 4 active categories', () => {
+test('GOLDEN: fixture final score is 82.41 / High over all 5 active categories', () => {
   const result = scoreAddress(fixture.signals);
-  near(result.finalScore, 74.25, 'final score');
-  assert.equal(result.band, 'Elevated');
-  assert.equal(result.totalActiveWeight, 4, 'counterparty is silent and must not count');
+  near(result.finalScore, 82.41, 'final score');
+  assert.equal(result.band, 'High');
+  assert.equal(result.totalActiveWeight, 5, 'the real fixture populates every category');
   assert.deepEqual(
     result.categories.filter((c) => c.active).map((c) => c.category),
-    ['sanctions', 'ransomware', 'obfuscation', 'transaction_profile'],
+    ['sanctions', 'ransomware', 'obfuscation', 'transaction_profile', 'counterparty'],
   );
+});
+
+test('GOLDEN: the fixture exercises all five categories and 9 signals', () => {
+  // Guards against a fixture swap silently narrowing coverage.
+  assert.equal(fixture.signals.length, 9);
+  const seen = new Set(fixture.signals.map((s) => s.category));
+  assert.deepEqual([...seen].sort(), [...CATEGORIES].sort());
 });
 
 test('GOLDEN: fixture per-signal contributions match the reference implementation', () => {
@@ -387,20 +394,22 @@ test('GOLDEN: fixture per-signal contributions match the reference implementatio
   // Do not retype these from the human-readable table -- it rounds to 6 decimals,
   // which is coarser than the 1e-9 tolerance these assertions use.
   //
-  // Each category hands out weight_c * categoryScore_c / 4, split by marginal
-  // share: sanctions 25, ransomware 23.5, obfuscation 18.25, transaction_profile
-  // 7.5. Note sanctions (25) now clearly beats transaction_profile (7.5) -- under
-  // the previous formula both were 18.5625.
+  // Each category hands out weight_c * categoryScore_c / 5, split by marginal
+  // share: sanctions 20, ransomware 19.2, counterparty 14, obfuscation 13.5,
+  // transaction_profile 15.71.
   const expected = {
-    sig_ofac_001: { share: 1.0, contribution: 25.0 },
-    sig_ransom_001: { share: 0.9042553191489362, contribution: 21.25 },
-    sig_ransom_002: { share: 0.09574468085106384, contribution: 2.25 },
-    sig_obfs_001: { share: 0.7534246575342466, contribution: 13.75 },
-    sig_obfs_002: { share: 0.2465753424657534, contribution: 4.5 },
-    sig_txp_001: { share: 1.0, contribution: 7.5 },
+    'sanctions.direct_hit': { share: 1.0, contribution: 20.0 },
+    'ransomware.known_address': { share: 0.9895833333333334, contribution: 19.0 },
+    'ransomware.group_context': { share: 0.010416666666666676, contribution: 0.2 },
+    'counterparty.flagged_neighbor': { share: 1.0, contribution: 14.0 },
+    'obfuscation.peel_chain': { share: 0.7407407407407407, contribution: 10.0 },
+    'obfuscation.rapid_forward': { share: 0.25925925925925924, contribution: 3.5 },
+    'profile.collection_pattern': { share: 0.5728835136855506, contribution: 9.0 },
+    'profile.burst_then_dormant': { share: 0.2800763844684914, contribution: 4.4 },
+    'profile.round_value_payments': { share: 0.147040101845958, contribution: 2.31 },
   };
 
-  assert.equal(result.contributions.length, 6);
+  assert.equal(result.contributions.length, 9);
   for (const c of result.contributions) {
     const want = expected[c.signal.id];
     assert.ok(want, `unexpected contribution for ${c.signal.id}`);

@@ -11,10 +11,10 @@ npm run build
 
 ## Read this first
 
-`fixtures/sample.json` is a **placeholder**, not the backend contract — see
-[CONTRACT-ASSUMPTIONS.md](CONTRACT-ASSUMPTIONS.md). The app shows an amber banner
-while placeholder data is in use, and the banner disappears on its own once the real
-fixture (without the `_provisional` key) replaces it.
+[contract.md](contract.md) is frozen and shared with the backend. Build against
+`fixtures/sample.json`, which is a complete, realistic response with all five
+categories populated. If the two sides disagree on a field, it goes in the shared
+integration list — do not patch around it on one side.
 
 ## Layout
 
@@ -25,8 +25,16 @@ fixture (without the `_provisional` key) replaces it.
 | `src/components/ScoreDial.jsx` | Score gauge, number always shown beside the band. |
 | `src/components/SignalList.jsx` | Signals grouped by category + empty state. |
 | `src/components/SignalCard.jsx` | One signal, incl. the generic evidence renderer. |
-| `tests/scoring.test.js` | 25 tests, including the contributions invariant. |
+| `tests/scoring.test.js` | 29 tests, including the contributions invariant. |
 | `tools/scoring_reference.py` | Second implementation, used to cross-check the JS. |
+
+Against the fixture: **82.41 / High**, with category scores sanctions 100,
+ransomware 96, transaction_profile 78.55, counterparty 70, obfuscation 67.5.
+
+`contract.md` names `scripts/scoring_reference.py` as the backend's reference
+implementation. That file is not in this repo; `tools/scoring_reference.py` is a
+separate implementation written here to cross-check the JS. When the backend's
+lands, diff the two and delete ours.
 
 ## The scoring model
 

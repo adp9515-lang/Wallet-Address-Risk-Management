@@ -168,6 +168,48 @@ function ScalarValue({ value }) {
 
 const MAX_DEPTH = 4;
 
+/** Rows of an object array shown before collapsing. Purely a length heuristic. */
+const ARRAY_PREVIEW = 3;
+
+/**
+ * An array of objects, collapsed past a few entries.
+ *
+ * Some rules carry long sample arrays -- round-value matches ships ten. Rendered
+ * in full, a low-confidence heuristic becomes the tallest thing on the page and
+ * visually outranks an OFAC hit, which contract rule 4 explicitly forbids.
+ * Collapsing keeps every entry reachable without letting length imply weight.
+ */
+function ObjectArray({ value, depth }) {
+  const [expanded, setExpanded] = useState(false);
+  const overflows = value.length > ARRAY_PREVIEW;
+  const shown = expanded || !overflows ? value : value.slice(0, ARRAY_PREVIEW);
+
+  return (
+    <div className="mt-1 space-y-2">
+      {shown.map((item, i) => (
+        <div key={i} className="rounded-md border border-slate-800 bg-slate-950/40 p-2">
+          {isPlainObject(item) ? (
+            <EvidenceObject data={item} depth={depth + 1} />
+          ) : (
+            <EvidenceValue value={item} depth={depth + 1} />
+          )}
+        </div>
+      ))}
+
+      {overflows && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          className="rounded text-xs font-medium text-slate-400 hover:text-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/50"
+        >
+          {expanded ? 'Show fewer' : `Show all ${value.length}`}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Recursive dispatch on value shape. */
 function EvidenceValue({ value, depth }) {
   if (depth >= MAX_DEPTH) {
@@ -180,19 +222,7 @@ function EvidenceValue({ value, depth }) {
     // Arrays of objects become stacked mini key/value blocks; arrays of
     // scalars become inline chips. Both are decided by content, not key name.
     if (value.some(isPlainObject)) {
-      return (
-        <div className="mt-1 space-y-2">
-          {value.map((item, i) => (
-            <div key={i} className="rounded-md border border-slate-800 bg-slate-950/40 p-2">
-              {isPlainObject(item) ? (
-                <EvidenceObject data={item} depth={depth + 1} />
-              ) : (
-                <EvidenceValue value={item} depth={depth + 1} />
-              )}
-            </div>
-          ))}
-        </div>
-      );
+      return <ObjectArray value={value} depth={depth} />;
     }
 
     return (
@@ -250,11 +280,14 @@ function EvidenceObject({ data, depth = 0 }) {
 
 // ---------------------------------------------------------------------------
 
-/** Source attribution. `url` is frequently null, so the name must stand alone. */
+/**
+ * Source attribution. Behavioural heuristics have no external source, so both
+ * `url` and `retrieved_at` are null for them and the name must stand alone.
+ */
 function SourceLine({ source }) {
   if (!source?.name) return null;
   return (
-    <div className="flex items-center gap-1.5 text-xs text-slate-500">
+    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500">
       <span>Source:</span>
       {source.url ? (
         <a
@@ -268,6 +301,11 @@ function SourceLine({ source }) {
         </a>
       ) : (
         <span className="text-slate-400">{source.name}</span>
+      )}
+      {source.retrieved_at && (
+        <span className="text-slate-600">
+          · retrieved <time dateTime={source.retrieved_at}>{formatDate(source.retrieved_at)}</time>
+        </span>
       )}
     </div>
   );
@@ -287,14 +325,17 @@ export default function SignalCard({ signal, defaultOpen = false }) {
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <h3 className="font-medium text-slate-100">{signal?.title ?? signal?.rule_id ?? 'Unnamed signal'}</h3>
+            {/* contract.md: the human-readable name is `label`, the prose is
+                `explanation`. Both are guaranteed non-empty (contract rule 6);
+                the id fallback is a last resort, not an expected path. */}
+            <h3 className="font-medium text-slate-100">{signal?.label ?? signal?.id ?? 'Unnamed signal'}</h3>
             <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${style.badge}`}>
               {style.label}
             </span>
           </div>
 
-          {signal?.description && (
-            <p className="mt-1 text-sm leading-relaxed text-slate-400">{signal.description}</p>
+          {signal?.explanation && (
+            <p className="mt-1 text-sm leading-relaxed text-slate-400">{signal.explanation}</p>
           )}
 
           <div className="mt-3 flex items-center gap-3">
