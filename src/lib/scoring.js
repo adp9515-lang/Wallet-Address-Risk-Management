@@ -152,11 +152,18 @@ export function bandFor(score) {
  * OFAC hit at 20 instead of 100.
  *
  * Step 3 — per-signal contribution:
- *   contribution_i = finalScore * marginalShare_i * (weight_c / totalActiveWeight)
+ *   contribution_i = (weight_c * categoryScore_c / totalActiveWeight) * marginalShare_i
  *
- * Because shares sum to 1 within each category and the weight fractions sum to
- * 1 across active categories, the contributions sum to finalScore exactly
- * (up to float error, asserted at SUM_EPSILON in the tests).
+ * The category's own score is the thing being divided up, so a category that
+ * scored 100 hands out more than one that scored 30 at the same weight. An
+ * earlier form scaled finalScore by the weight fraction alone, which dropped
+ * categoryScore entirely and gave equal-weight categories equal bars however
+ * badly they scored.
+ *
+ * Still sums to finalScore: shares sum to 1 within a category, so each category
+ * contributes exactly weight_c * categoryScore_c / totalActiveWeight, and those
+ * sum to the weighted average by definition. (Asserted at SUM_EPSILON in the
+ * tests, including under randomised input.)
  *
  * @returns {{
  *   finalScore: number, band: string, totalActiveWeight: number,
@@ -212,7 +219,8 @@ export function scoreAddress(signals = [], weightsInput = {}) {
         signal,
         category: c.category,
         share,
-        contribution: finalScore * share * c.weightFraction,
+        // weightFraction * score === weight_c * categoryScore_c / totalActiveWeight
+        contribution: c.weightFraction * c.score * share,
       });
     }
   }

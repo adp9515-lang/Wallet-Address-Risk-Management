@@ -94,7 +94,8 @@ def score_address(signals, weights=None):
                     "category": c,
                     "severity": sig["severity"],
                     "share": share,
-                    "contribution": final * share * frac,
+                    # (weight_c * categoryScore_c / total_weight) * share_i
+                    "contribution": frac * cat_scores[c] * share,
                 }
             )
 
@@ -141,9 +142,23 @@ def main():
     print(f"  final score:          {result['finalScore']:.12f}")
     print(f"  delta:                {abs(total - result['finalScore']):.3e}")
 
-    # Spot-check the case the brief called out explicitly.
+    # Spot-check the cases the brief called out explicitly.
     solo = score_address([{"id": "x", "category": "sanctions", "severity": 100}])
     print(f"\nlone OFAC hit -> {solo['finalScore']:.1f} ({solo['band']})  [must be 100, not 20]")
+
+    # A category scoring 100 must out-contribute one scoring 30 at equal weight.
+    pair = score_address(
+        [
+            {"id": "hot", "category": "sanctions", "severity": 100},
+            {"id": "cold", "category": "transaction_profile", "severity": 30},
+        ]
+    )
+    hot = next(c for c in pair["contributions"] if c["id"] == "hot")["contribution"]
+    cold = next(c for c in pair["contributions"] if c["id"] == "cold")["contribution"]
+    print(
+        f"equal weight, score 100 vs 30 -> {hot:.4f} vs {cold:.4f}  "
+        f"[{'OK' if hot > cold else 'BROKEN'}: must not be equal]"
+    )
 
 
 if __name__ == "__main__":

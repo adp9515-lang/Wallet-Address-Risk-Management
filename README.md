@@ -38,9 +38,17 @@ fixture (without the `_provisional` key) replaces it.
 3. **Bands** — 0–24 Low, 25–49 Moderate, 50–74 Elevated, 75–100 High. The number is
    always displayed next to the band.
 
-Per-signal contributions use each signal's marginal share within its category, scaled
-by that category's weight fraction. They sum to the final score — asserted in the tests,
-including across 500 randomised inputs. This is what the waterfall chart will consume.
+Per-signal contribution:
+
+```
+contribution_i = (weight_c * categoryScore_c / sum of active weights) * marginalShare_i
+```
+
+Each category hands out its own weighted score, split between its signals by marginal
+share. So a category scoring 100 out-contributes one scoring 30 at the same weight,
+while weight stays an independent lever. Contributions sum to the final score — asserted
+in the tests, including across 500 randomised inputs. This is what the waterfall chart
+will consume.
 
 ## Not built yet
 

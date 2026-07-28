@@ -229,6 +229,76 @@ test('all-zero-severity category splits shares equally', () => {
 
 const sumContributions = (r) => r.contributions.reduce((s, c) => s + c.contribution, 0);
 
+const contributionOf = (result, id) =>
+  result.contributions.find((c) => c.signal.id === id).contribution;
+
+test('a category scoring 100 out-contributes one scoring 30 at equal weight', () => {
+  // The regression this guards: an earlier formula scaled finalScore by the
+  // weight fraction alone, dropping categoryScore. Two equally weighted
+  // categories then got identical contributions no matter how they scored --
+  // on the waterfall a severity-30 heuristic looked as important as an OFAC hit.
+  const result = scoreAddress([
+    sig('sanctions', 100, 'hot'),
+    sig('transaction_profile', 30, 'cold'),
+  ]);
+
+  const hot = contributionOf(result, 'hot');
+  const cold = contributionOf(result, 'cold');
+
+  assert.ok(hot > cold, `expected the 100-scoring category to lead: ${hot} vs ${cold}`);
+  // Both categories carry weight 1 of a total 2, so each hands out score/2.
+  near(hot, 50, 'sanctions contribution');
+  near(cold, 15, 'transaction_profile contribution');
+  near(hot + cold, result.finalScore, 'still reconciles');
+
+  // The ordering must follow categoryScore, not signal count: one strong signal
+  // beats two weak ones in another category at the same weight.
+  const mixed = scoreAddress([
+    sig('sanctions', 90, 'single_strong'),
+    sig('obfuscation', 20, 'weak_a'),
+    sig('obfuscation', 20, 'weak_b'),
+  ]);
+  const strong = contributionOf(mixed, 'single_strong');
+  const weakTotal = contributionOf(mixed, 'weak_a') + contributionOf(mixed, 'weak_b');
+  assert.ok(strong > weakTotal, `expected 90 to beat two 20s: ${strong} vs ${weakTotal}`);
+});
+
+test('contributions scale with categoryScore at equal weight, across the range', () => {
+  // Same weight everywhere, so contribution order must exactly track category score.
+  const result = scoreAddress([
+    sig('sanctions', 100, 'a'),
+    sig('ransomware', 75, 'b'),
+    sig('obfuscation', 50, 'c'),
+    sig('transaction_profile', 25, 'd'),
+  ]);
+
+  const ordered = ['a', 'b', 'c', 'd'].map((id) => contributionOf(result, id));
+  for (let i = 1; i < ordered.length; i++) {
+    assert.ok(
+      ordered[i - 1] > ordered[i],
+      `contribution ${i - 1} (${ordered[i - 1]}) must exceed ${i} (${ordered[i]})`,
+    );
+  }
+  // Each is categoryScore / 4.
+  near(ordered[0], 25, 'score 100 -> 25');
+  near(ordered[3], 6.25, 'score 25 -> 6.25');
+  near(sumContributions(result), result.finalScore, 'still reconciles');
+});
+
+test('weight still modulates contribution independently of score', () => {
+  // A lower-scoring category can outrank a higher-scoring one if weighted up --
+  // score drives the split, but weight is still a real lever.
+  const result = scoreAddress(
+    [sig('sanctions', 100, 'hot'), sig('transaction_profile', 30, 'cold')],
+    { sanctions: 0.5, transaction_profile: 3 },
+  );
+  // sanctions: 0.5*100/3.5 = 14.2857, transaction_profile: 3*30/3.5 = 25.714
+  near(contributionOf(result, 'hot'), (0.5 * 100) / 3.5, 'weighted-down sanctions');
+  near(contributionOf(result, 'cold'), (3 * 30) / 3.5, 'weighted-up profile');
+  assert.ok(contributionOf(result, 'cold') > contributionOf(result, 'hot'), 'weight can invert order');
+  near(sumContributions(result), result.finalScore, 'still reconciles');
+});
+
 test('INVARIANT: contributions sum to finalScore (fixture)', () => {
   const result = scoreAddress(fixture.signals);
   near(sumContributions(result), result.finalScore, 'fixture contributions');
@@ -316,13 +386,18 @@ test('GOLDEN: fixture per-signal contributions match the reference implementatio
   // Full-precision values, copied from `python tools/scoring_reference.py --json`.
   // Do not retype these from the human-readable table -- it rounds to 6 decimals,
   // which is coarser than the 1e-9 tolerance these assertions use.
+  //
+  // Each category hands out weight_c * categoryScore_c / 4, split by marginal
+  // share: sanctions 25, ransomware 23.5, obfuscation 18.25, transaction_profile
+  // 7.5. Note sanctions (25) now clearly beats transaction_profile (7.5) -- under
+  // the previous formula both were 18.5625.
   const expected = {
-    sig_ofac_001: { share: 1.0, contribution: 18.5625 },
-    sig_ransom_001: { share: 0.9042553191489362, contribution: 16.78523936170213 },
-    sig_ransom_002: { share: 0.09574468085106384, contribution: 1.7772606382978726 },
-    sig_obfs_001: { share: 0.7534246575342466, contribution: 13.985445205479452 },
-    sig_obfs_002: { share: 0.2465753424657534, contribution: 4.5770547945205475 },
-    sig_txp_001: { share: 1.0, contribution: 18.5625 },
+    sig_ofac_001: { share: 1.0, contribution: 25.0 },
+    sig_ransom_001: { share: 0.9042553191489362, contribution: 21.25 },
+    sig_ransom_002: { share: 0.09574468085106384, contribution: 2.25 },
+    sig_obfs_001: { share: 0.7534246575342466, contribution: 13.75 },
+    sig_obfs_002: { share: 0.2465753424657534, contribution: 4.5 },
+    sig_txp_001: { share: 1.0, contribution: 7.5 },
   };
 
   assert.equal(result.contributions.length, 6);

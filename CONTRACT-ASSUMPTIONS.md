@@ -60,16 +60,35 @@ intact.
    Delete `tools/scoring_reference.py` at that point; two references is one too many.
 4. Re-check the two **critical** rows above against the real payload.
 
-## A property of the spec worth knowing about
+## Contribution formula — corrected 2026-07-27
 
-With default weights, the fixture gives the lone `transaction_profile` signal
-(severity 30) a contribution of **18.5625** — identical to the OFAC hit (severity 100).
+The original brief specified:
 
-This is not a bug; it follows exactly from the specified formula. Each active category
-receives an equal share of the score (`weight_c / total_active_weight`), and each of
-those two categories contains exactly one signal, so each signal absorbs its whole
-category's share regardless of its own severity.
+```
+contribution_i = finalScore * marginalShare_i * (weight_c / sum of active weights)
+```
 
-It will look wrong on the waterfall chart, because a severity-30 heuristic will appear
-to matter as much as a sanctions listing. Worth raising with whoever specified the
-math before that chart gets built.
+That dropped `categoryScore_c`, so two equally weighted categories produced identical
+contributions however differently they scored. On the fixture, the lone
+`transaction_profile` signal (severity 30) and the OFAC hit (severity 100) both came
+out at **18.5625**.
+
+The current formula is:
+
+```
+contribution_i = (weight_c * categoryScore_c / sum of active weights) * marginalShare_i
+```
+
+Same fixture, same weights, now: OFAC **25.0**, `transaction_profile` **7.5**. It still
+sums to `finalScore` exactly — shares sum to 1 within a category, so each category hands
+out precisely `weight_c * categoryScore_c / totalActiveWeight`, and those are the terms
+of the weighted average.
+
+Weight remains an independent lever: a low-scoring category weighted to 3 can still
+out-contribute a high-scoring one weighted to 0.5. All three properties are covered in
+`tests/scoring.test.js`.
+
+**This diverges from what the brief originally specified.** If the backend implemented
+the original formula, the two will disagree on every waterfall bar while agreeing on
+every final score — the totals match, only the split differs. Worth confirming your
+teammate made the same change.
