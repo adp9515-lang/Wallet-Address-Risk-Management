@@ -3,8 +3,10 @@ import { Loader2 } from 'lucide-react';
 
 import { SOURCE_FIXTURE, fetchAddressRisk } from './lib/api.js';
 import { CATEGORIES, WEIGHT_MAX, WEIGHT_MIN, defaultWeights, scoreAddress } from './lib/scoring.js';
+import NoSignals from './components/NoSignals.jsx';
 import ScoreDial from './components/ScoreDial.jsx';
 import SignalList from './components/SignalList.jsx';
+import Waterfall from './components/Waterfall.jsx';
 
 const CATEGORY_LABELS = {
   sanctions: 'Sanctions',
@@ -135,7 +137,19 @@ export default function App() {
           <WeightPanel weights={weights} onChange={setWeight} categories={result.categories} />
         </div>
 
-        <SignalList signals={signals} categories={result.categories} />
+        {/* Both panels own an empty state so each is correct on its own, but
+            stacking two identical "no risk indicators" cards would be silly --
+            with nothing to show, the column renders it once. */}
+        <div className="space-y-6">
+          {signals.length === 0 ? (
+            <NoSignals />
+          ) : (
+            <>
+              <Waterfall contributions={result.contributions} finalScore={result.finalScore} />
+              <SignalList signals={signals} categories={result.categories} />
+            </>
+          )}
+        </div>
       </div>
     </main>
   );

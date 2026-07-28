@@ -21,11 +21,16 @@ integration list — do not patch around it on one side.
 | Path | Role |
 |---|---|
 | `src/lib/scoring.js` | All scoring math. Pure functions — no React, no fetch. |
+| `src/lib/waterfall.js` | Waterfall bar ordering and stacking geometry. Pure functions. |
+| `src/lib/categories.js` | Category labels + the categorical colour palette. |
 | `src/lib/api.js` | Fetch wrapper, falls back to the fixture. |
 | `src/components/ScoreDial.jsx` | Score gauge, number always shown beside the band. |
-| `src/components/SignalList.jsx` | Signals grouped by category + empty state. |
+| `src/components/Waterfall.jsx` | Waterfall chart — how the score was assembled. |
+| `src/components/SignalList.jsx` | Signals grouped by category. |
 | `src/components/SignalCard.jsx` | One signal, incl. the generic evidence renderer. |
+| `src/components/NoSignals.jsx` | Shared "no risk indicators detected" empty state. |
 | `tests/scoring.test.js` | 29 tests, including the contributions invariant. |
+| `tests/waterfall.test.js` | 17 tests on the drawn geometry, incl. the rendered total. |
 | `tools/scoring_reference.py` | Second implementation, used to cross-check the JS. |
 
 Against the fixture: **82.41 / High**, with category scores sanctions 100,
@@ -56,10 +61,30 @@ Each category hands out its own weighted score, split between its signals by mar
 share. So a category scoring 100 out-contributes one scoring 30 at the same weight,
 while weight stays an independent lever. Contributions sum to the final score — asserted
 in the tests, including across 500 randomised inputs. This is what the waterfall chart
-will consume.
+consumes.
+
+## The waterfall
+
+One bar per signal, ordered by descending contribution, stacking from 0 up to the final
+score. Recharts has no waterfall type, so each bar is a two-segment stack: an invisible
+base holding the running total before that signal, and the visible contribution on top.
+
+The geometry lives in `src/lib/waterfall.js` rather than in the component, so what the
+chart actually draws can be asserted without a DOM. That separation is the point —
+`tests/scoring.test.js` proves the *contributions* reconcile, and `tests/waterfall.test.js`
+proves the *bars built from them* reconcile. A dropped bar, a stale sort, or a base
+segment accumulating the wrong neighbour are all invisible to a sum over the
+contributions array. Both mutations were checked: they fail the waterfall tests and pass
+every scoring test.
+
+The reference line is drawn at the dial's `finalScore`, not at the chart's own total, so
+a mismatch between the two shows up as a visible gap instead of quietly agreeing with
+itself.
+
+Category colours are in `src/lib/categories.js` — the app's first *categorical* palette,
+deliberately separate from the band and severity ramps, which encode magnitude rather
+than identity. See that file's header for the validation results before changing a value.
 
 ## Not built yet
 
-The waterfall chart, the network graph, and the real API integration are all out of
-scope so far. `scoring.js` already returns the per-signal `contributions` the waterfall
-will need.
+The network graph and the real API integration are still out of scope.
