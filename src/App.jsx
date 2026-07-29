@@ -13,11 +13,13 @@ import AnalysisSkeleton from './components/AnalysisSkeleton.jsx';
 import Counterfactual from './components/Counterfactual.jsx';
 import DegradedBanner from './components/DegradedBanner.jsx';
 import DemoPicker from './components/DemoPicker.jsx';
+import NetworkGraph from './components/NetworkGraph.jsx';
 import NoSignals from './components/NoSignals.jsx';
 import ProfileStats from './components/ProfileStats.jsx';
 import ScoreDial from './components/ScoreDial.jsx';
 import SignalList from './components/SignalList.jsx';
 import SourcePanel from './components/SourcePanel.jsx';
+import TaintPath from './components/TaintPath.jsx';
 import Waterfall from './components/Waterfall.jsx';
 import WeightSliders from './components/WeightSliders.jsx';
 
@@ -210,9 +212,12 @@ export default function App() {
             </div>
           </div>
 
-          {/* Below the analysis: what the address did, then who says so. Both
-              are full width -- they describe the whole result, not the dial. */}
+          {/* Below the evidence cards: where the money went, then what the
+              address did, then who says so. All full width -- they describe the
+              whole result rather than the dial, and the graph needs the room. */}
           <div className="mt-6 space-y-6">
+            <NetworkGraph graph={payload?.graph} />
+            <TaintPath paths={payload?.taint_paths} />
             <ProfileStats profile={payload?.profile} />
             <SourcePanel sources={payload?.sources_used} />
           </div>

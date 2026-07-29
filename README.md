@@ -30,6 +30,9 @@ integration list — do not patch around it on one side.
 | `src/lib/api.js` | Fetch wrapper, falls back to the fixture. |
 | `src/lib/format.js` | Display formatting — dates, counts, BTC rounding. Screen only. |
 | `src/lib/degraded.js` | Reads `degraded` / `warnings` / `cached` off the envelope. |
+| `src/lib/flags.js` | Node flag parsing (`ofac`, `ransomware:{Family}`), wording, colour. |
+| `src/lib/graphLayout.js` | Counterparty graph geometry. Pure functions, no DOM. |
+| `src/lib/taint.js` | Taint path view model + the plain-English gloss. |
 | `src/lib/devOverrides.js` | **Temporary.** Dev-only `?degraded=1` / `?cached=1`. Delete before Thursday. |
 | `src/components/AddressInput.jsx` | Address entry, validated before anything is sent. |
 | `src/components/DemoPicker.jsx` | Demo address dropdown, driven off `lib/demos.js`. |
@@ -44,6 +47,8 @@ integration list — do not patch around it on one side.
 | `src/components/SourcePanel.jsx` | Provenance: which datasets were used, how big, how fresh. |
 | `src/components/DegradedBanner.jsx` | Partial-results banner, above the dial. |
 | `src/components/AnalysisSkeleton.jsx` | Placeholder for dial + waterfall + signals while fetching. |
+| `src/components/NetworkGraph.jsx` | Counterparty graph — hand-drawn SVG, no graph library. |
+| `src/components/TaintPath.jsx` | Taint paths as address chains, with the gloss. |
 | `tests/scoring.test.js` | 29 tests, including the contributions invariant. |
 | `tests/waterfall.test.js` | 17 tests on the drawn geometry, incl. the rendered total. |
 | `tests/presets.test.js` | 10 tests pinning the preset weights and the highlight rule. |
@@ -51,6 +56,8 @@ integration list — do not patch around it on one side.
 | `tests/address.test.js` | 14 tests on address format validation. |
 | `tests/format.test.js` | 20 tests on date and BTC display formatting. |
 | `tests/degraded.test.js` | 14 tests on degraded detection and warning-list hygiene. |
+| `tests/taint.test.js` | 27 tests, incl. golden glosses for the fixture's two paths. |
+| `tests/graphLayout.test.js` | 26 tests on the drawn graph geometry. |
 | `tools/scoring_reference.py` | Second implementation, used to cross-check the JS. |
 
 Against the fixture: **82.41 / High**, with category scores sanctions 100,
@@ -165,9 +172,79 @@ build so the fixture never has to be edited to exercise them. `src/lib/devOverri
 is temporary and `import.meta.env.DEV` gates it, so `npm run build` drops it
 entirely — verified absent from the bundle. **Delete it before Thursday.**
 
+## The counterparty graph
+
+Hand-drawn SVG. **No graph library** — `react-force-graph-2d` and Cytoscape were both
+considered and neither was added. `contract.md` clamps `max_hops` to 0–2 server-side,
+so the graph is three columns forever (the fixture is five nodes, four edges), and a
+force simulation would buy nothing at that size while costing determinism: the same
+payload would draw differently on every render, and two screenshots of one address
+would disagree.
+
+Geometry lives in `src/lib/graphLayout.js` rather than the component, so the drawn
+positions can be asserted without a DOM — the same split as `lib/waterfall.js`.
+`tests/graphLayout.test.js` pins that hop maps to column, that columns are centred and
+stay inside the viewBox, and that the layout is byte-identical across runs.
+
+Three encodings, deliberately orthogonal:
+
+| Channel | Carries |
+|---|---|
+| Colour | which flag — identity, reused from `categories.js` |
+| Column | hops from the analysed address — magnitude |
+| Node size | the same distance again, so it survives greyscale and CVD |
+
+`ofac` maps to the **sanctions** colour and `ransomware:*` to the **ransomware**
+colour, so a flagged node matches its waterfall bar — one entity, one colour, across
+both charts. Hop is deliberately *not* coloured: `categories.js` is explicit that its
+palette encodes identity and never magnitude, and a two-hop OFAC node cannot be two
+colours at once. Using two of the five validated colours plus a neutral is a strict
+subset, so CVD separation can only be wider than what was validated.
+
+An edge pointing at a node that isn't in `nodes` is dropped **and counted**, and the
+panel says so. Silently dropping it would just look like a sparser graph.
+
+## Taint paths
+
+Each path is a chain of address chips with the connecting `tx_hash` between them, under
+a generated sentence. The gloss is the point — a row of truncated hashes means nothing
+until something says what it is, and the sentence is what gets repeated to a colleague.
+
+Wording is generated in `src/lib/taint.js` and pinned verbatim against the fixture's two
+real paths, because overclaiming here is a correctness bug, not a copy tweak:
+
+> This address sent 4.2 BTC directly to an OFAC-sanctioned address.
+
+> This address sent 2 BTC to an intermediary, which forwarded funds to an address
+> attributed to the Conti ransomware family.
+
+`total_value` is the **bottleneck** — per `contract.md`, the most that *could* have
+flowed end to end, not proof it arrived. Over one hop the bottleneck is the transfer, so
+"sent 4.2 BTC directly to" is exact. Over two it is a ceiling: 2 BTC entered the
+intermediary and 2 BTC left it, but nothing proves those were the same coins. So the
+multi-hop gloss says funds were *forwarded* rather than asserting delivery, and states
+the ceiling separately. A test pins that it never says "sent 2 BTC to \<the flagged
+address\>".
+
+The family name comes from splitting the flag on `:`, never from a lookup table, so a
+backend that starts reporting LockBit needs no frontend change.
+
 ## Not built yet
 
-The network graph and the real API integration are still out of scope. There is no
-backend, so **every address returns the same fixture** — when the analysed address differs
-from the one in the response, the UI says so rather than quietly showing a different
-address than the one submitted.
+The real API integration is still out of scope. There is no backend, so **every address
+returns the same fixture** — when the analysed address differs from the one in the
+response, the UI says so rather than quietly showing a different address than the one
+submitted.
+
+## Open question for the backend
+
+In `fixtures/sample.json` the analysed address carries `flags: []` on its graph node,
+while `signals` reports `ransomware.known_address` matching that same address to Conti.
+So the graph draws the target as unflagged and the signal list calls it a known
+ransomware address, on one screen.
+
+That may be intentional — `flags` might only be populated for counterparties, with the
+target's own status carried by `signals` — and `contract.md` doesn't say either way. It
+is **not** patched around on the frontend: the graph renders exactly what the payload
+says. Per `contract.md`, this belongs in the shared integration list rather than a
+one-sided fix.

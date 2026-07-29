@@ -15,6 +15,9 @@
  *   ?degraded=1&warnings=  degraded with an EMPTY warnings array (legal, and
  *                          the case the banner is most likely to get wrong)
  *   ?cached=1     cached response, for the badge
+ *   ?noedges=1    nodes with no flows between them
+ *   ?nograph=1    no graph at all
+ *   ?notaint=1    no taint paths found
  *
  * `import.meta.env.DEV` is statically false in a production build, so the whole
  * body is dead code that Vite drops -- the query params do nothing in `npm run
@@ -33,18 +36,25 @@ export function applyDevOverrides(payload) {
   if (typeof window === 'undefined') return payload;
 
   const params = new URLSearchParams(window.location.search);
-  const wantsDegraded = params.get('degraded') === '1';
-  const wantsCached = params.get('cached') === '1';
-  if (!wantsDegraded && !wantsCached) return payload;
+  const on = (name) => params.get(name) === '1';
+
+  const flags = ['degraded', 'cached', 'noedges', 'nograph', 'notaint'];
+  if (!flags.some(on)) return payload;
 
   const next = { ...payload };
 
-  if (wantsDegraded) {
+  if (on('degraded')) {
     next.degraded = true;
     // `?warnings=` (present but empty) exercises the empty-list branch.
     next.warnings = params.get('warnings') === '' ? [] : SAMPLE_WARNINGS;
   }
-  if (wantsCached) next.cached = true;
+  if (on('cached')) next.cached = true;
+
+  // Empty states. The fixture is fully populated, so these are the only way to
+  // see what an address with nothing to show actually looks like.
+  if (on('noedges')) next.graph = { ...next.graph, edges: [] };
+  if (on('nograph')) next.graph = { nodes: [], edges: [] };
+  if (on('notaint')) next.taint_paths = [];
 
   return next;
 }
