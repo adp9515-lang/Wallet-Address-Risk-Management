@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronRight, ExternalLink, FlaskConical, Info, ShieldAlert } from 'lucide-react';
 
+import { formatDate, formatNumber } from '../lib/format.js';
+
 /**
  * One risk signal.
  *
@@ -84,41 +86,6 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?
 const LONG_HEX = /^[0-9a-fA-F]{32,}$/;
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-
-function formatNumber(value) {
-  if (!Number.isFinite(value)) return String(value);
-  if (Number.isInteger(value)) return value.toLocaleString();
-  return value.toLocaleString(undefined, { maximumFractionDigits: 8 });
-}
-
-const DATE_ONLY_FORMAT = { year: 'numeric', month: 'short', day: 'numeric' };
-const TIMESTAMP_FORMAT = {
-  ...DATE_ONLY_FORMAT,
-  hour: 'numeric',
-  minute: '2-digit',
-  // An investigator reading a timestamp needs to know which zone it is in.
-  timeZoneName: 'short',
-};
-
-function formatDate(value) {
-  // A date-only string like "2022-04-14" is parsed as UTC midnight by spec.
-  // Formatting that in a timezone behind UTC renders the PREVIOUS day, so an
-  // OFAC listing date would silently display a day early. Build the date from
-  // its own components instead so it is never shifted across a zone.
-  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (dateOnly) {
-    const [, y, m, d] = dateOnly;
-    const local = new Date(Number(y), Number(m) - 1, Number(d));
-    if (Number.isNaN(local.getTime())) return value;
-    return local.toLocaleDateString(undefined, DATE_ONLY_FORMAT);
-  }
-
-  // A full timestamp carries its own offset, so converting to local time is
-  // correct here -- that is the reader's own clock.
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString(undefined, TIMESTAMP_FORMAT);
-}
 
 /** A scalar leaf. */
 function ScalarValue({ value }) {

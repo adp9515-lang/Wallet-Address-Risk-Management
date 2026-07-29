@@ -1,16 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Zap } from 'lucide-react';
 
 import { SOURCE_FIXTURE, fetchAddressRisk } from './lib/api.js';
 import { counterfactual } from './lib/counterfactual.js';
+import { degradedState, isCached } from './lib/degraded.js';
 import { DEMO_ADDRESSES } from './lib/demos.js';
+import { applyDevOverrides } from './lib/devOverrides.js';
+import { formatDate } from './lib/format.js';
 import { CATEGORIES, defaultWeights, scoreAddress } from './lib/scoring.js';
 import AddressInput from './components/AddressInput.jsx';
+import AnalysisSkeleton from './components/AnalysisSkeleton.jsx';
 import Counterfactual from './components/Counterfactual.jsx';
+import DegradedBanner from './components/DegradedBanner.jsx';
 import DemoPicker from './components/DemoPicker.jsx';
 import NoSignals from './components/NoSignals.jsx';
+import ProfileStats from './components/ProfileStats.jsx';
 import ScoreDial from './components/ScoreDial.jsx';
 import SignalList from './components/SignalList.jsx';
+import SourcePanel from './components/SourcePanel.jsx';
 import Waterfall from './components/Waterfall.jsx';
 import WeightSliders from './components/WeightSliders.jsx';
 
@@ -47,9 +54,12 @@ export default function App() {
     setAnalyzed(address);
 
     fetchAddressRisk(address, { signal: controller.signal })
+      // TODO: against fixtures this resolves in ~0ms, so the skeleton flashes and is gone; the real 10-20s backend call is what makes it worth having. Verified with a temporary 800ms delay here.
       .then(({ data, source, reason }) => {
         if (controller !== inFlight.current) return; // superseded
-        setPayload(data);
+        // applyDevOverrides is a dev-only shim for forcing degraded/cached
+        // states from the URL. Delete it and lib/devOverrides.js before Thursday.
+        setPayload(applyDevOverrides(data));
         setMeta({ source, reason });
       })
       .catch((err) => {
@@ -69,6 +79,12 @@ export default function App() {
   }, []);
 
   useEffect(() => analyze(INITIAL_ADDRESS, { initial: true }), [analyze]);
+
+  // One flag for "an analysis is in flight", whether it is the first one or a
+  // later one. Both put the same skeleton on screen -- the reader does not care
+  // which it is, and a first load that looks different from a re-run just makes
+  // the page feel inconsistent.
+  const pending = loading || busy;
 
   const signals = payload?.signals ?? [];
   const result = useMemo(() => scoreAddress(signals, weights), [signals, weights]);
@@ -91,23 +107,49 @@ export default function App() {
   // There is no backend yet, so every lookup resolves to the same fixture
   // whatever was typed. Saying so is better than letting the header quietly
   // show a different address than the one the user just submitted.
+  //
+  // Suppressed while pending: `payload` is still the PREVIOUS result then, so
+  // comparing it against the newly submitted address compares two unrelated
+  // things and flashes the notice on every re-run.
   const servedFixtureForOtherAddress =
-    meta?.source === SOURCE_FIXTURE && payload?.address && analyzed !== payload.address;
+    !pending &&
+    meta?.source === SOURCE_FIXTURE &&
+    payload?.address &&
+    analyzed !== payload.address;
 
-  if (loading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center gap-2 text-slate-400">
-        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-        Loading signals…
-      </main>
-    );
-  }
+  // Envelope state. Read only when settled, for the same reason -- a stale
+  // "cached" badge or degraded banner describes the last response, not this one.
+  const { degraded, warnings } = degradedState(pending ? null : payload);
+  const cached = !pending && isCached(payload);
+  const analyzedAt = !pending ? formatDate(payload?.analyzed_at) : null;
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
       <header className="mb-6">
         <h1 className="text-xl font-semibold text-slate-100">Bitcoin Address Risk</h1>
-        <p className="mt-1 font-mono text-sm break-all text-slate-400">{payload?.address}</p>
+        {/* Falls back to the submitted address so the first paint is not blank
+            and so the header names what is being analysed, not what was. */}
+        <p className="mt-1 font-mono text-sm break-all text-slate-400">
+          {payload?.address ?? analyzed}
+        </p>
+
+        {analyzedAt && (
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+            <span>
+              Analysed <time dateTime={payload.analyzed_at}>{analyzedAt}</time>
+            </span>
+            {cached && (
+              <span
+                className="inline-flex items-center gap-1 rounded-full bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-300 ring-1 ring-sky-500/30"
+                title="Served from the backend's cache — returned in milliseconds instead of 10-20 seconds."
+              >
+                <Zap className="h-3 w-3" aria-hidden="true" />
+                Cached
+              </span>
+            )}
+          </p>
+        )}
+
         {meta?.source === SOURCE_FIXTURE && (
           <p className="mt-1 text-xs text-slate-500">{meta.reason}</p>
         )}
@@ -115,8 +157,8 @@ export default function App() {
 
       <section className="mb-6 rounded-2xl bg-slate-900/60 p-5 ring-1 ring-slate-800">
         <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,16rem)] sm:items-start">
-          <AddressInput value={query} onChange={setQuery} onAnalyze={analyze} busy={busy} />
-          <DemoPicker onSelect={handleDemo} busy={busy} />
+          <AddressInput value={query} onChange={setQuery} onAnalyze={analyze} busy={pending} />
+          <DemoPicker onSelect={handleDemo} busy={pending} />
         </div>
 
         {servedFixtureForOtherAddress && (
@@ -128,37 +170,54 @@ export default function App() {
         )}
       </section>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] lg:items-start">
-        <div className="space-y-4 lg:sticky lg:top-8">
-          <ScoreDial
-            score={result.finalScore}
-            band={result.band}
-            activeCategories={activeCount}
-            totalCategories={CATEGORIES.length}
-          />
-          <Counterfactual result={counterfactualResult} />
-          <WeightSliders
-            weights={weights}
-            onChange={setWeight}
-            onApplyPreset={applyPreset}
-            categories={result.categories}
-          />
-        </div>
+      {pending ? (
+        <AnalysisSkeleton />
+      ) : (
+        <>
+          <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] lg:items-start">
+            <div className="space-y-4 lg:sticky lg:top-8">
+              {/* Above the dial: the reader has to know the picture is partial
+                  before they read the number, not after. */}
+              {degraded && <DegradedBanner warnings={warnings} />}
 
-        {/* Both panels own an empty state so each is correct on its own, but
-            stacking two identical "no risk indicators" cards would be silly --
-            with nothing to show, the column renders it once. */}
-        <div className="space-y-6">
-          {signals.length === 0 ? (
-            <NoSignals />
-          ) : (
-            <>
-              <Waterfall contributions={result.contributions} finalScore={result.finalScore} />
-              <SignalList signals={signals} categories={result.categories} />
-            </>
-          )}
-        </div>
-      </div>
+              <ScoreDial
+                score={result.finalScore}
+                band={result.band}
+                activeCategories={activeCount}
+                totalCategories={CATEGORIES.length}
+              />
+              <Counterfactual result={counterfactualResult} />
+              <WeightSliders
+                weights={weights}
+                onChange={setWeight}
+                onApplyPreset={applyPreset}
+                categories={result.categories}
+              />
+            </div>
+
+            {/* Both panels own an empty state so each is correct on its own, but
+                stacking two identical "no risk indicators" cards would be silly --
+                with nothing to show, the column renders it once. */}
+            <div className="space-y-6">
+              {signals.length === 0 ? (
+                <NoSignals />
+              ) : (
+                <>
+                  <Waterfall contributions={result.contributions} finalScore={result.finalScore} />
+                  <SignalList signals={signals} categories={result.categories} />
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Below the analysis: what the address did, then who says so. Both
+              are full width -- they describe the whole result, not the dial. */}
+          <div className="mt-6 space-y-6">
+            <ProfileStats profile={payload?.profile} />
+            <SourcePanel sources={payload?.sources_used} />
+          </div>
+        </>
+      )}
     </main>
   );
 }

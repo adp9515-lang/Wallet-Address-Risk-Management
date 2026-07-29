@@ -28,6 +28,9 @@ integration list — do not patch around it on one side.
 | `src/lib/categories.js` | Category labels + the categorical colour palette. |
 | `src/lib/demos.js` | Curated demo addresses (stands in for `GET /api/demo`). |
 | `src/lib/api.js` | Fetch wrapper, falls back to the fixture. |
+| `src/lib/format.js` | Display formatting — dates, counts, BTC rounding. Screen only. |
+| `src/lib/degraded.js` | Reads `degraded` / `warnings` / `cached` off the envelope. |
+| `src/lib/devOverrides.js` | **Temporary.** Dev-only `?degraded=1` / `?cached=1`. Delete before Thursday. |
 | `src/components/AddressInput.jsx` | Address entry, validated before anything is sent. |
 | `src/components/DemoPicker.jsx` | Demo address dropdown, driven off `lib/demos.js`. |
 | `src/components/ScoreDial.jsx` | Score gauge, number always shown beside the band. |
@@ -37,11 +40,17 @@ integration list — do not patch around it on one side.
 | `src/components/SignalList.jsx` | Signals grouped by category. |
 | `src/components/SignalCard.jsx` | One signal, incl. the generic evidence renderer. |
 | `src/components/NoSignals.jsx` | Shared "no risk indicators detected" empty state. |
+| `src/components/ProfileStats.jsx` | The `profile` object — on-chain activity behind the signals. |
+| `src/components/SourcePanel.jsx` | Provenance: which datasets were used, how big, how fresh. |
+| `src/components/DegradedBanner.jsx` | Partial-results banner, above the dial. |
+| `src/components/AnalysisSkeleton.jsx` | Placeholder for dial + waterfall + signals while fetching. |
 | `tests/scoring.test.js` | 29 tests, including the contributions invariant. |
 | `tests/waterfall.test.js` | 17 tests on the drawn geometry, incl. the rendered total. |
 | `tests/presets.test.js` | 10 tests pinning the preset weights and the highlight rule. |
 | `tests/counterfactual.test.js` | 12 tests, incl. the direction of the counterfactual. |
 | `tests/address.test.js` | 14 tests on address format validation. |
+| `tests/format.test.js` | 20 tests on date and BTC display formatting. |
+| `tests/degraded.test.js` | 14 tests on degraded detection and warning-list hygiene. |
 | `tools/scoring_reference.py` | Second implementation, used to cross-check the JS. |
 
 Against the fixture: **82.41 / High**, with category scores sanctions 100,
@@ -121,6 +130,40 @@ sanctions already at 3.0 (both halves of the "instead of" would print the same n
 check, so a typo with a valid shape still passes. That is deliberate: `contract.md` rule 1
 makes the backend the authority (garbage returns 200 with `degraded: true`), so this only
 exists to save the user a 10–20 second round trip on an obvious mistake.
+
+## Display formatting
+
+`src/lib/format.js` rounds for the screen and nothing else. The fixture's
+`total_received` is `7.99999999` — backend float accumulation, not precision — and
+it renders as **8 BTC**. Scoring reads the raw payload; only components read this
+module, so a rounded number cannot reach a severity or a weight.
+
+The rounding widens rather than truncates: an amount that would round to zero at
+four places is shown to the full satoshi instead. A dust balance displayed as
+"0 BTC" would contradict the funnel-pattern signal on the same screen, which cites
+a near-zero-but-nonzero balance as evidence.
+
+## Degraded, cached, and the skeleton
+
+`src/lib/degraded.js` owns every decision the banner renders, so they can be tested
+without a DOM — the same split as `lib/waterfall.js` and the chart. Both flags are
+read strictly (`=== true`): a stringified `"true"` must not paint an amber banner
+over a good result, and a "Cached" badge on a fresh result is a lie about
+provenance, which is the one thing this screen sells.
+
+A degraded response with an **empty** `warnings` array is legal under the contract
+and is the case the banner is most likely to get wrong — gating the banner on
+`warnings.length` would hide that the analysis was incomplete. It renders with
+"No detail was reported about what failed."
+
+The skeleton replaces the dial, waterfall and signal list rather than overlaying
+them: the previous address's dial left visible under a spinner is a wrong number on
+screen. Against fixtures it flashes past — it exists for the real 10–20 second call.
+
+`?degraded=1`, `?degraded=1&warnings=` and `?cached=1` force those states in a dev
+build so the fixture never has to be edited to exercise them. `src/lib/devOverrides.js`
+is temporary and `import.meta.env.DEV` gates it, so `npm run build` drops it
+entirely — verified absent from the bundle. **Delete it before Thursday.**
 
 ## Not built yet
 
