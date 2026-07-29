@@ -22,15 +22,26 @@ integration list — do not patch around it on one side.
 |---|---|
 | `src/lib/scoring.js` | All scoring math. Pure functions — no React, no fetch. |
 | `src/lib/waterfall.js` | Waterfall bar ordering and stacking geometry. Pure functions. |
+| `src/lib/counterfactual.js` | The "what if sanctions were weighted up" re-score. |
+| `src/lib/presets.js` | The four weight presets + which one is active. |
+| `src/lib/address.js` | Client-side address format validation. |
 | `src/lib/categories.js` | Category labels + the categorical colour palette. |
+| `src/lib/demos.js` | Curated demo addresses (stands in for `GET /api/demo`). |
 | `src/lib/api.js` | Fetch wrapper, falls back to the fixture. |
+| `src/components/AddressInput.jsx` | Address entry, validated before anything is sent. |
+| `src/components/DemoPicker.jsx` | Demo address dropdown, driven off `lib/demos.js`. |
 | `src/components/ScoreDial.jsx` | Score gauge, number always shown beside the band. |
+| `src/components/Counterfactual.jsx` | The counterfactual line under the dial. |
+| `src/components/WeightSliders.jsx` | Preset buttons + the five weight sliders. |
 | `src/components/Waterfall.jsx` | Waterfall chart — how the score was assembled. |
 | `src/components/SignalList.jsx` | Signals grouped by category. |
 | `src/components/SignalCard.jsx` | One signal, incl. the generic evidence renderer. |
 | `src/components/NoSignals.jsx` | Shared "no risk indicators detected" empty state. |
 | `tests/scoring.test.js` | 29 tests, including the contributions invariant. |
 | `tests/waterfall.test.js` | 17 tests on the drawn geometry, incl. the rendered total. |
+| `tests/presets.test.js` | 10 tests pinning the preset weights and the highlight rule. |
+| `tests/counterfactual.test.js` | 12 tests, incl. the direction of the counterfactual. |
+| `tests/address.test.js` | 14 tests on address format validation. |
 | `tools/scoring_reference.py` | Second implementation, used to cross-check the JS. |
 
 Against the fixture: **82.41 / High**, with category scores sanctions 100,
@@ -85,6 +96,35 @@ Category colours are in `src/lib/categories.js` — the app's first *categorical
 deliberately separate from the band and severity ramps, which encode magnitude rather
 than identity. See that file's header for the validation results before changing a value.
 
+## The counterfactual line
+
+Under the dial: *"With sanctions weighted as a compliance officer would, this address
+scores 87.44 instead of 82.41."*
+
+It re-runs `scoreAddress` with **only** the sanctions weight raised to 3.0, leaving every
+other weight where the user has it — so it tracks the sliders instead of pinning to a
+fixed preset.
+
+The original brief said to compute this by setting sanctions to **0**. That contradicted
+the sentence beside it: a compliance officer weights sanctions *up*, not out. On the
+fixture, zeroing gives 78.01 — a **drop** — so the line would have claimed a compliance
+officer considers this address *safer*. `contract.md`'s own example reads "scores 91
+instead of 82", i.e. the score rises. `tests/counterfactual.test.js` pins the direction so
+the contradiction cannot quietly return.
+
+The line hides itself when it would be meaningless: no sanctions signal to re-weight, or
+sanctions already at 3.0 (both halves of the "instead of" would print the same number).
+
+## Address validation
+
+`src/lib/address.js` is a **format** check — prefix, length, alphabet — not a checksum
+check, so a typo with a valid shape still passes. That is deliberate: `contract.md` rule 1
+makes the backend the authority (garbage returns 200 with `degraded: true`), so this only
+exists to save the user a 10–20 second round trip on an obvious mistake.
+
 ## Not built yet
 
-The network graph and the real API integration are still out of scope.
+The network graph and the real API integration are still out of scope. There is no
+backend, so **every address returns the same fixture** — when the analysed address differs
+from the one in the response, the UI says so rather than quietly showing a different
+address than the one submitted.

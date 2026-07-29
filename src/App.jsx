@@ -1,111 +1,98 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 
 import { SOURCE_FIXTURE, fetchAddressRisk } from './lib/api.js';
-import { CATEGORIES, WEIGHT_MAX, WEIGHT_MIN, defaultWeights, scoreAddress } from './lib/scoring.js';
+import { counterfactual } from './lib/counterfactual.js';
+import { DEMO_ADDRESSES } from './lib/demos.js';
+import { CATEGORIES, defaultWeights, scoreAddress } from './lib/scoring.js';
+import AddressInput from './components/AddressInput.jsx';
+import Counterfactual from './components/Counterfactual.jsx';
+import DemoPicker from './components/DemoPicker.jsx';
 import NoSignals from './components/NoSignals.jsx';
 import ScoreDial from './components/ScoreDial.jsx';
 import SignalList from './components/SignalList.jsx';
 import Waterfall from './components/Waterfall.jsx';
+import WeightSliders from './components/WeightSliders.jsx';
 
-const CATEGORY_LABELS = {
-  sanctions: 'Sanctions',
-  ransomware: 'Ransomware',
-  obfuscation: 'Obfuscation',
-  transaction_profile: 'Transaction profile',
-  counterparty: 'Counterparty',
-};
-
-/**
- * A range input that ignores the mouse wheel.
- *
- * Range inputs consume wheel events, so scrolling the page with the cursor over
- * a slider silently changes the weight -- and therefore the displayed score --
- * with no deliberate interaction. React registers wheel listeners passively at
- * the root, so preventDefault() only works from a directly attached
- * non-passive listener.
- */
-function WeightSlider(props) {
-  const ref = useRef(null);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return undefined;
-    const blockWheel = (event) => event.preventDefault();
-    el.addEventListener('wheel', blockWheel, { passive: false });
-    return () => el.removeEventListener('wheel', blockWheel);
-  }, []);
-
-  return <input ref={ref} type="range" {...props} />;
-}
-
-/** Per-category weight sliders. Dropping one to 0 removes it from the average entirely. */
-function WeightPanel({ weights, onChange, categories }) {
-  const meta = Object.fromEntries(categories.map((c) => [c.category, c]));
-
-  return (
-    <section className="rounded-2xl bg-slate-900/60 p-5 ring-1 ring-slate-800">
-      <h2 className="text-xs font-medium uppercase tracking-wider text-slate-400">Category weights</h2>
-      <p className="mt-1 text-xs leading-relaxed text-slate-500">
-        Set a weight to 0 to drop that category from the score entirely.
-      </p>
-
-      <div className="mt-4 space-y-3">
-        {CATEGORIES.map((category) => {
-          const weight = weights[category];
-          const info = meta[category];
-          const muted = !info?.active;
-
-          return (
-            <div key={category}>
-              <div className="flex items-baseline justify-between text-xs">
-                <label htmlFor={`weight-${category}`} className={muted ? 'text-slate-600' : 'text-slate-300'}>
-                  {CATEGORY_LABELS[category]}
-                </label>
-                <span className={`tabular-nums ${weight === 0 ? 'text-slate-600' : 'text-slate-400'}`}>
-                  {weight.toFixed(1)}
-                </span>
-              </div>
-              <WeightSlider
-                id={`weight-${category}`}
-                min={WEIGHT_MIN}
-                max={WEIGHT_MAX}
-                step={0.1}
-                value={weight}
-                onChange={(e) => onChange(category, Number(e.target.value))}
-                className="mt-1 w-full accent-sky-500"
-              />
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
+/** The address the app analyses on first paint. */
+const INITIAL_ADDRESS = DEMO_ADDRESSES[0].address;
 
 export default function App() {
   const [payload, setPayload] = useState(null);
   const [meta, setMeta] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
   const [weights, setWeights] = useState(defaultWeights);
 
-  useEffect(() => {
+  // What is in the text box, versus what was actually analysed. They differ
+  // while the user is typing, and they can differ AFTER a lookup too -- see the
+  // fixture note below.
+  const [query, setQuery] = useState(INITIAL_ADDRESS);
+  const [analyzed, setAnalyzed] = useState(INITIAL_ADDRESS);
+
+  // Against the fixture every lookup resolves instantly, but a real analysis
+  // takes 10-20 seconds (contract.md), so two quick submits would otherwise be
+  // in flight together with no guarantee the LAST one is the one that lands.
+  // The newest request wins: the previous is aborted, and a superseded response
+  // is ignored even if it still arrives.
+  const inFlight = useRef(null);
+
+  const analyze = useCallback((address, { initial = false } = {}) => {
+    inFlight.current?.abort();
     const controller = new AbortController();
-    // No address input yet -- today's scope is the fixture path only.
-    fetchAddressRisk('fixture', { signal: controller.signal })
+    inFlight.current = controller;
+
+    if (initial) setLoading(true);
+    else setBusy(true);
+    setAnalyzed(address);
+
+    fetchAddressRisk(address, { signal: controller.signal })
       .then(({ data, source, reason }) => {
+        if (controller !== inFlight.current) return; // superseded
         setPayload(data);
         setMeta({ source, reason });
       })
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        // api.js resolves on transport failure, so the only thing that lands
+        // here is an abort -- which is not an error worth showing.
+        if (err?.name !== 'AbortError') throw err;
+      })
+      .finally(() => {
+        // Don't let a superseded request clear the flag for the live one.
+        if (controller !== inFlight.current) return;
+        inFlight.current = null;
+        setLoading(false);
+        setBusy(false);
+      });
+
     return () => controller.abort();
   }, []);
+
+  useEffect(() => analyze(INITIAL_ADDRESS, { initial: true }), [analyze]);
 
   const signals = payload?.signals ?? [];
   const result = useMemo(() => scoreAddress(signals, weights), [signals, weights]);
   const activeCount = result.categories.filter((c) => c.active).length;
 
+  // Recomputed on every weight change, same as the dial.
+  const counterfactualResult = useMemo(
+    () => counterfactual(signals, weights, result),
+    [signals, weights, result],
+  );
+
   const setWeight = (category, value) => setWeights((w) => ({ ...w, [category]: value }));
+  const applyPreset = (preset) => setWeights({ ...preset.weights });
+
+  const handleDemo = (demo) => {
+    setQuery(demo.address);
+    analyze(demo.address);
+  };
+
+  // There is no backend yet, so every lookup resolves to the same fixture
+  // whatever was typed. Saying so is better than letting the header quietly
+  // show a different address than the one the user just submitted.
+  const servedFixtureForOtherAddress =
+    meta?.source === SOURCE_FIXTURE && payload?.address && analyzed !== payload.address;
 
   if (loading) {
     return (
@@ -126,6 +113,21 @@ export default function App() {
         )}
       </header>
 
+      <section className="mb-6 rounded-2xl bg-slate-900/60 p-5 ring-1 ring-slate-800">
+        <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,16rem)] sm:items-start">
+          <AddressInput value={query} onChange={setQuery} onAnalyze={analyze} busy={busy} />
+          <DemoPicker onSelect={handleDemo} busy={busy} />
+        </div>
+
+        {servedFixtureForOtherAddress && (
+          <p className="mt-3 border-t border-slate-800 pt-3 text-xs text-amber-300/80">
+            No backend is wired up yet, so every address returns the same sample. You asked for{' '}
+            <span className="font-mono break-all">{analyzed}</span>; the results below are for{' '}
+            <span className="font-mono break-all">{payload.address}</span>.
+          </p>
+        )}
+      </section>
+
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] lg:items-start">
         <div className="space-y-4 lg:sticky lg:top-8">
           <ScoreDial
@@ -134,7 +136,13 @@ export default function App() {
             activeCategories={activeCount}
             totalCategories={CATEGORIES.length}
           />
-          <WeightPanel weights={weights} onChange={setWeight} categories={result.categories} />
+          <Counterfactual result={counterfactualResult} />
+          <WeightSliders
+            weights={weights}
+            onChange={setWeight}
+            onApplyPreset={applyPreset}
+            categories={result.categories}
+          />
         </div>
 
         {/* Both panels own an empty state so each is correct on its own, but
