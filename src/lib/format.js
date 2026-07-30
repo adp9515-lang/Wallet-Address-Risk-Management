@@ -13,6 +13,43 @@
  */
 
 // ---------------------------------------------------------------------------
+// Key names
+// ---------------------------------------------------------------------------
+
+/**
+ * Token-level spelling overrides. This is a dictionary of common tokens, not a
+ * per-rule layout -- an unknown token just gets title-cased.
+ */
+const TOKEN_OVERRIDES = new Map(
+  Object.entries({
+    id: 'ID', ids: 'IDs', uid: 'UID', uids: 'UIDs', url: 'URL', urls: 'URLs',
+    api: 'API', ip: 'IP', btc: 'BTC', eth: 'ETH', usd: 'USD', eur: 'EUR',
+    txid: 'TxID', txids: 'TxIDs', ofac: 'OFAC', sdn: 'SDN', kyc: 'KYC',
+    aml: 'AML', utc: 'UTC', dprk: 'DPRK', usa: 'USA', us: 'US', avg: 'Avg',
+  }),
+);
+
+/**
+ * `total_received_btc` -> `Total Received BTC`. Purely mechanical, key-name agnostic.
+ *
+ * Lived in SignalCard.jsx until the poster export needed it too. Node cannot
+ * import a .jsx file, and reimplementing it in the export script would let the
+ * printed figure drift from the screen.
+ */
+export function prettifyKey(key) {
+  return String(key)
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2') // camelCase -> spaced
+    .split(/[_\-\s]+/)
+    .filter(Boolean)
+    .map(
+      (word) =>
+        TOKEN_OVERRIDES.get(word.toLowerCase()) ??
+        word.charAt(0).toUpperCase() + word.slice(1).toLowerCase(),
+    )
+    .join(' ');
+}
+
+// ---------------------------------------------------------------------------
 // Dates
 // ---------------------------------------------------------------------------
 

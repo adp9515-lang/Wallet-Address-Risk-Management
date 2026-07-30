@@ -1,6 +1,8 @@
 node_modules/
 dist/
 .vite/
+# Poster figures: build artefacts, regenerate with tools/export-figures.mjs
+exports/
 *.local
 .DS_Store
 __pycache__/

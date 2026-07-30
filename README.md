@@ -59,6 +59,7 @@ integration list — do not patch around it on one side.
 | `tests/taint.test.js` | 27 tests, incl. golden glosses for the fixture's two paths. |
 | `tests/graphLayout.test.js` | 26 tests on the drawn graph geometry. |
 | `tools/scoring_reference.py` | Second implementation, used to cross-check the JS. |
+| `tools/export-figures.mjs` | Poster figures — four 300 DPI PNGs into `exports/`. |
 
 Against the fixture: **82.41 / High**, with category scores sanctions 100,
 ransomware 96, transaction_profile 78.55, counterparty 70, obfuscation 67.5.
@@ -228,6 +229,45 @@ address\>".
 
 The family name comes from splitting the flag on `:`, never from a lookup table, so a
 backend that starts reporting LockBit needs no frontend change.
+
+## Poster figures
+
+```bash
+npm run build                       # the evidence card needs the compiled CSS
+node tools/export-figures.mjs       # -> exports/*.png (gitignored)
+```
+
+Four figures at **300 DPI**, all 2400px (8.00in) wide on one surface and one type
+scale, so they stack on a board without looking mismatched. `exports/` is a build
+artefact — gitignored, and nothing in it is imported by the app.
+
+The figures are drawn from the **same pure geometry the app draws from** —
+`lib/scoring.js`, `lib/waterfall.js`, `lib/graphLayout.js`, `lib/format.js` — not a
+re-implementation. That is what those React-free modules are for. The script prints
+the rendered bar total next to the dial's score on every run; if a poster ever
+disagreed with the demo running beside it, that line is where it shows up.
+
+Only the network graph is hand-drawn SVG in the app. The waterfall and the dial both
+render via **Recharts**, and the evidence card is plain HTML/CSS, so each needs a
+different export route:
+
+| Figure | Route | Reused |
+|---|---|---|
+| Network graph | SVG | `buildGraphLayout` — near-direct port |
+| Waterfall | SVG | `buildWaterfallRows`, `axisMax`, `truncateLabel`; axes redrawn |
+| Score dial | SVG | none — arc recomputed from Recharts' 220°/−40° angles |
+| Evidence card | HTML | the real compiled Tailwind CSS, at 3.125× |
+
+Rasterizing goes through headless Chrome/Edge (`EXPORT_BROWSER` overrides the path)
+— **no new dependency**. It is not a viewport screenshot: each chart is emitted as
+standalone SVG with a viewBox in app-pixels and rasterized at 3.125× (300/96), so
+every line is computed at final resolution rather than upscaled. The `.svg` files are
+kept alongside the PNGs and are the better source if you can place vector.
+
+Band colours are read out of the `@theme` tokens in `src/index.css` and converted
+OKLCH→sRGB at export time, so the poster cannot drift from the app's palette. A
+`pHYs` chunk is injected into each PNG, which is what makes InDesign or PowerPoint
+place the file at 8in wide instead of treating it as a 25in 96 DPI image.
 
 ## Not built yet
 
