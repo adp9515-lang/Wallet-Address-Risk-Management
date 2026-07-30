@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Zap } from 'lucide-react';
+import { Database, Share2, Wallet, Zap } from 'lucide-react';
 
 import { SOURCE_FIXTURE, fetchAddressRisk } from './lib/api.js';
 import { counterfactual } from './lib/counterfactual.js';
@@ -22,6 +22,7 @@ import SourcePanel from './components/SourcePanel.jsx';
 import TaintPath from './components/TaintPath.jsx';
 import Waterfall from './components/Waterfall.jsx';
 import WeightSliders from './components/WeightSliders.jsx';
+import Tabs from './components/ui/Tabs.jsx';
 
 /** The address the app analyses on first paint. */
 const INITIAL_ADDRESS = DEMO_ADDRESSES[0].address;
@@ -125,6 +126,44 @@ export default function App() {
   const cached = !pending && isCached(payload);
   const analyzedAt = !pending ? formatDate(payload?.analyzed_at) : null;
 
+  // Supporting detail, one tab at a time. Stacked, these four blocks ran to
+  // ~1400px and did not START until four screens down, so in practice they
+  // were a footer nobody reached. The graph and the taint path share a tab
+  // because they answer the same question -- where the money went.
+  const detailTabs = [
+    {
+      id: 'network',
+      label: 'Network',
+      Icon: Share2,
+      panel: (
+        <div className="space-y-6">
+          <NetworkGraph graph={payload?.graph} />
+          <TaintPath paths={payload?.taint_paths} />
+        </div>
+      ),
+    },
+    {
+      id: 'profile',
+      label: 'Profile',
+      Icon: Wallet,
+      // ProfileStats renders nothing without a profile, which would leave the
+      // tab looking broken rather than empty. Say why instead.
+      panel: payload?.profile ? (
+        <ProfileStats profile={payload.profile} />
+      ) : (
+        <p className="rounded-2xl bg-slate-900/60 p-5 text-sm text-slate-500 ring-1 ring-slate-800">
+          No activity profile was reported for this address.
+        </p>
+      ),
+    },
+    {
+      id: 'sources',
+      label: 'Sources',
+      Icon: Database,
+      panel: <SourcePanel sources={payload?.sources_used} />,
+    },
+  ];
+
   return (
     <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
       <header className="mb-6">
@@ -212,15 +251,18 @@ export default function App() {
             </div>
           </div>
 
-          {/* Below the evidence cards: where the money went, then what the
-              address did, then who says so. All full width -- they describe the
-              whole result rather than the dial, and the graph needs the room. */}
-          <div className="mt-6 space-y-6">
-            <NetworkGraph graph={payload?.graph} />
-            <TaintPath paths={payload?.taint_paths} />
-            <ProfileStats profile={payload?.profile} />
-            <SourcePanel sources={payload?.sources_used} />
-          </div>
+          {/* The third tier of the page, and the rule dividing it says so: the
+              score and its evidence are above, everything below is context you
+              go looking for rather than read on the way past. */}
+          <section className="mt-8 border-t border-slate-800 pt-6" aria-labelledby="details-heading">
+            <h2
+              id="details-heading"
+              className="mb-3 text-xs font-medium tracking-wider uppercase text-slate-500"
+            >
+              Details
+            </h2>
+            <Tabs label="Supporting detail" tabs={detailTabs} />
+          </section>
         </>
       )}
     </main>

@@ -256,7 +256,18 @@ export default function SignalCard({ signal, defaultOpen = false }) {
   const style = confidenceStyle(signal?.confidence);
   const { Icon } = style;
   const severity = Number.isFinite(Number(signal?.severity)) ? Number(signal.severity) : 0;
-  const hasEvidence = signal?.evidence && Object.keys(signal.evidence).length > 0;
+  const hasEvidence = Boolean(signal?.evidence && Object.keys(signal.evidence).length > 0);
+
+  // The explanation sits behind the disclosure with the evidence rather than
+  // above it. Nine cards' worth of always-on prose ran to ~570px, which turned
+  // a list whose job is to be SCANNED -- name, severity, how much to trust it --
+  // into a wall of text you had to read past to reach the next signal.
+  const hasExplanation = Boolean(signal?.explanation);
+  const hasDetail = hasExplanation || hasEvidence;
+
+  // Name what is actually behind the toggle. A card with no evidence object
+  // promising "evidence" and then showing a paragraph is a small betrayal.
+  const detailNoun = hasExplanation && hasEvidence ? 'details' : hasEvidence ? 'evidence' : 'explanation';
 
   return (
     <article className={`rounded-xl border p-4 transition-colors ${style.card}`}>
@@ -274,10 +285,6 @@ export default function SignalCard({ signal, defaultOpen = false }) {
             </span>
           </div>
 
-          {signal?.explanation && (
-            <p className="mt-1 text-sm leading-relaxed text-slate-400">{signal.explanation}</p>
-          )}
-
           <div className="mt-3 flex items-center gap-3">
             <div className="h-1.5 w-28 overflow-hidden rounded-full bg-slate-800" aria-hidden="true">
               <div
@@ -292,7 +299,7 @@ export default function SignalCard({ signal, defaultOpen = false }) {
 
           {style.note && <p className="mt-2 text-xs italic text-slate-500">{style.note}</p>}
 
-          {hasEvidence && (
+          {hasDetail && (
             <>
               <button
                 type="button"
@@ -301,12 +308,20 @@ export default function SignalCard({ signal, defaultOpen = false }) {
                 className="mt-3 inline-flex items-center gap-1 rounded text-xs font-medium text-slate-400 hover:text-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/50"
               >
                 {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                {open ? 'Hide evidence' : 'Show evidence'}
+                {open ? `Hide ${detailNoun}` : `Show ${detailNoun}`}
               </button>
 
               {open && (
-                <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950/50 p-3">
-                  <EvidenceObject data={signal.evidence} />
+                <div className="mt-3 space-y-3">
+                  {/* Prose first, then the structured evidence it describes. */}
+                  {hasExplanation && (
+                    <p className="text-sm leading-relaxed text-slate-400">{signal.explanation}</p>
+                  )}
+                  {hasEvidence && (
+                    <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3">
+                      <EvidenceObject data={signal.evidence} />
+                    </div>
+                  )}
                 </div>
               )}
             </>
